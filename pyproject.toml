@@ -51,6 +51,8 @@ testpaths = ["tests"]
 [tool.ruff]
 target-version = "py312"
 line-length = 100
+# Shared contract test: its body is byte-pinned, so it is neither linted nor reformatted.
+extend-exclude = ["tests/test_gold_standard_contract.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]

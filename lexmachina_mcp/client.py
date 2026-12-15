@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
@@ -13,6 +14,10 @@ from .config import Config
 
 type JSONObject = dict[str, Any]
 type QueryParams = Mapping[str, Any] | list[tuple[str, Any]]
+
+# httpx logs every request line at INFO. Search text such as party names and case numbers
+# travels in the query string, so request URLs are kept out of the server log.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 class LexMachinaAPIError(RuntimeError):
