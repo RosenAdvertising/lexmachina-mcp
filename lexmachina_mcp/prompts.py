@@ -19,14 +19,19 @@ from pydantic import Field
 from lexmachina_mcp.catalog import DEFAULT_LIMIT, MAX_LIMIT, MAX_PROMPT_TEXT
 
 
+def _invalid(name: str, requirement: str) -> MCPError:
+    """Build a coded rejection that names the argument and never echoes its value."""
+    return MCPError(INVALID_PARAMS, f"VALIDATION_ERROR: {name} {requirement}")
+
+
 def _text(value: str, name: str) -> str:
     """Return user text as one quoted, single-line value."""
     printable = "".join(ch if ch.isprintable() else " " for ch in value).replace("`", "'")
     cleaned = " ".join(printable.split())
     if not cleaned:
-        raise MCPError(INVALID_PARAMS, f"{name} must not be empty.")
+        raise _invalid(name, "must not be empty.")
     if len(cleaned) > MAX_PROMPT_TEXT:
-        raise MCPError(INVALID_PARAMS, f"{name} must be at most {MAX_PROMPT_TEXT} characters.")
+        raise _invalid(name, f"must be at most {MAX_PROMPT_TEXT} characters.")
     return json.dumps(cleaned, ensure_ascii=False)
 
 
@@ -35,7 +40,7 @@ def _iso_date(value: str, name: str) -> str:
     try:
         parsed = date.fromisoformat(value.strip())
     except ValueError:
-        raise MCPError(INVALID_PARAMS, f"{name} must be a date written as YYYY-MM-DD.") from None
+        raise _invalid(name, "must be a date written as YYYY-MM-DD.") from None
     return json.dumps(parsed.isoformat())
 
 
@@ -86,9 +91,10 @@ district_case_query=<filters from step 2>)`.
 
 ## Coverage
 `search_judges` and `query_district_cases` return up to `limit` results (maximum {MAX_LIMIT}) \
-and have no next page. Compare `returnedCount` to `limit`. When they are equal, more records may \
-exist: label the read partial and offer to split the cohort by filing date. End on one sentence: \
-"Read N cases; the list is complete." or "Read N cases; more exist. Totals below are partial."
+and have no next page. Compare `returnedCount` to `limit`. When they are equal, the cap was \
+reached and more records may exist; that is not proof of another record. Label the read partial \
+and offer to split the cohort by filing date. End on one sentence: "Read N cases; the list is \
+complete." or "Read N cases; more may exist. Totals below are partial."
 
 ## Output
 - The judge matched and the filters applied.
@@ -140,10 +146,12 @@ district_case_query=<filters from step 2>)`.
 
 ## Coverage
 `search_law_firms`, `search_attorneys` and `query_district_cases` return up to `limit` results \
-(maximum {MAX_LIMIT}) and have no next page. Compare `returnedCount` to `limit`. When they are \
-equal, or a name search returns a `nextPage` value, more records may exist: label the read \
-partial and offer to split the cohort by filing date. End on one sentence: "Read N cases; the \
-list is complete." or "Read N cases; more exist. Totals below are partial."
+(maximum {MAX_LIMIT}) and have no next page. Compare `returnedCount` to `limit`. A `nextPage` \
+value from a name search means more name matches exist: say so. When `returnedCount` equals \
+`limit` without one, the cap was reached and more records may exist; that is not proof of \
+another record. In both cases label the read partial and offer to split the cohort by filing \
+date. End on one sentence: "Read N cases; the list is complete." or "Read N cases; more may \
+exist. Totals below are partial."
 
 ## Output
 - The names and IDs matched, and which ones the user confirmed.
@@ -202,10 +210,12 @@ limit={MAX_LIMIT})`.
 
 ## Coverage
 `search_parties` and the three query tools return up to `limit` results (maximum {MAX_LIMIT}) \
-and have no next page. Compare `returnedCount` to `limit` for each call. When they are equal, or \
-the party search returns a `nextPage` value, more records may exist: label that court system \
-partial and offer to split it by filing date. End on one sentence per court system: "Read N \
-cases; the list is complete." or "Read N cases; more exist. Totals below are partial."
+and have no next page. Compare `returnedCount` to `limit` for each call. A `nextPage` value from \
+the party search means more name matches exist: say so. When `returnedCount` equals `limit` \
+without one, the cap was reached and more records may exist; that is not proof of another \
+record. In both cases label the read partial and offer to split that court system by filing \
+date. End on one sentence per court system: "Read N cases; the list is complete." or "Read N \
+cases; more may exist. Totals below are partial."
 
 ## Output
 - The party names and IDs matched, and which ones the user confirmed.
@@ -258,8 +268,9 @@ shape of the filter when it is not known.
 
 ## Coverage
 `find_district_cases` and `query_appeals_cases` return up to `limit` matches (maximum \
-{MAX_LIMIT}) and have no next page. When `returnedCount` equals `limit`, say the match list is \
-partial. State the number of docket entries read, and say so when the docket looks cut short.
+{MAX_LIMIT}) and have no next page. When `returnedCount` equals `limit`, the cap was reached and \
+more matches may exist: say the match list is partial. State the number of docket entries read, \
+and say so when the docket looks cut short.
 
 ## Output
 - Case title, court, case number and status, built only from fields the tools returned.
@@ -298,8 +309,9 @@ continue to the next alert.
 ## Coverage
 `list_alerts` and `get_alert_run_results` each make one request and keep up to `limit` items \
 (maximum {MAX_LIMIT}); there is no next page. Report `returnedCount` when it is present. When it \
-equals `limit`, label that list partial. End on one sentence: "Read N alerts and M items; the \
-lists are complete." or "Read N alerts and M items; more exist. This digest is partial."
+equals `limit`, the cap was reached and more items may exist: label that list partial. End on \
+one sentence: "Read N alerts and M items; the lists are complete." or "Read N alerts and M \
+items; more may exist. This digest is partial."
 
 ## Output
 - One row per alert: alert name, items found on the run date, or "no run found".

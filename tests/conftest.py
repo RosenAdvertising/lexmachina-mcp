@@ -103,13 +103,16 @@ class MockVendor:
     def __init__(self, read_posts: set[str]) -> None:
         self.read_posts = set(read_posts)
         self.requests: list[tuple[str, str]] = []
+        self.token_requests = 0
         self.mutations: list[tuple[str, str]] = []
         self.failure: tuple[int | str, str] | None = None
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         method, path = request.method, request.url.path
         if path == TOKEN_PATH:
-            # Authentication only: the token exchange carries no business data.
+            # Authentication only: the token exchange carries no business data. It is
+            # counted so a test can assert that a rejected call sent nothing at all.
+            self.token_requests += 1
             return httpx.Response(200, json={"access_token": "synthetic", "expires_in": 3600})
         self.requests.append((method, path))
         if method != "GET" and path not in self.read_posts:

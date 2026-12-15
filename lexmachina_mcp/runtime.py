@@ -169,9 +169,20 @@ def safe_error(exc: Exception) -> ToolError:
 class SafeMCPServer(MCPServer):
     """Translate failures before the SDK logs or returns their private details."""
 
-    async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
-        validate_path_arguments(name, arguments)
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any] | None = None, context: Any = None
+    ) -> Any:
+        # Omitted arguments mean "no inputs": defaults apply and the SDK reports any
+        # required input that is missing.
+        arguments = {} if arguments is None else arguments
         try:
+            if not isinstance(arguments, dict):
+                raise coded_error(
+                    "VALIDATION_ERROR",
+                    "Tool arguments must be one JSON object.",
+                    "Check the inputs against the tool schema.",
+                )
+            validate_path_arguments(name, arguments)
             return await super().call_tool(name, arguments, context)
         except UnexpectedToolError as exc:
             raise safe_error(exc.__cause__ or exc) from None

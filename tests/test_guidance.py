@@ -11,7 +11,9 @@ from pathlib import Path
 
 import pytest
 from mcp import Client
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.shared.exceptions import MCPError
+from mcp_types import INVALID_PARAMS
 
 from lexmachina_mcp import server
 from lexmachina_mcp.catalog import DEFAULT_LIMIT, MAX_LIMIT, MIN_LIMIT, TOOL_METADATA
@@ -195,18 +197,90 @@ def test_prompt_variants_follow_optional_arguments():
 
 
 @pytest.mark.parametrize(
-    ("name", "arguments"),
+    ("name", "arguments", "rejected"),
     [
-        ("alert_run_digest", {"run_date": "next Tuesday"}),
-        ("judge_analytics_brief", {"judge_last_name": "Sample", "filed_after": "01/02/2024"}),
-        ("judge_analytics_brief", {"judge_last_name": "   "}),
-        ("case_docket_lookup", {"case_number": "x" * 201}),
+        ("alert_run_digest", {"run_date": "next Tuesday"}, "run_date"),
+        (
+            "judge_analytics_brief",
+            {"judge_last_name": "Sample", "filed_after": "01/02/2024"},
+            "filed_after",
+        ),
+        ("judge_analytics_brief", {"judge_last_name": "   "}, "judge_last_name"),
+        ("case_docket_lookup", {"case_number": "x" * 201}, "case_number"),
+        ("party_litigation_history", {"party_name": "Confidential Client " * 11}, "party_name"),
     ],
 )
-def test_prompt_rejects_unusable_input(name, arguments):
+def test_prompt_rejects_unusable_input(name, arguments, rejected):
     with pytest.raises(MCPError) as failure:
         _render(name, arguments)
-    assert "must" in str(failure.value)
+    error = failure.value
+    assert error.code == INVALID_PARAMS
+    assert error.message.startswith(f"VALIDATION_ERROR: {rejected} must ")
+    # The rejection names the argument and the rule; it never repeats what was typed.
+    public = f"{error.message} {error.data!r}"
+    for raw in arguments.values():
+        assert raw not in public
+        for word in raw.split():
+            assert word not in public
+
+
+@pytest.mark.parametrize("arguments", [None, {}], ids=["none", "empty"])
+@pytest.mark.parametrize(
+    "name",
+    ["get_district_case", "get_state_case", "get_appeals_case", "get_alert_run_results"],
+)
+def test_required_id_tool_without_arguments_is_a_validation_error(gold_adapter, name, arguments):
+    async def call():
+        async with gold_adapter({"READ_POST_ALLOWLIST": READ_POSTS}) as app:
+            # The server entry point itself: an in-process caller can pass None or
+            # leave the mapping out, which the wire protocol never does.
+            with pytest.raises(ToolError) as passed:
+                await app.server.call_tool(name, arguments)
+            with pytest.raises(ToolError) as omitted:
+                await app.server.call_tool(name)
+            result = await app.client.call_tool(name, arguments)
+            sent = (list(app.vendor.requests), app.vendor.token_requests)
+            return passed.value, omitted.value, result, sent
+
+    passed, omitted, result, sent = _run(call())
+    for error in (passed, omitted):
+        assert type(error) is ToolError
+        assert str(error).startswith("VALIDATION_ERROR: ")
+    assert result.is_error
+    assert result.content[0].text.startswith("VALIDATION_ERROR: ")
+    assert sent == ([], 0)
+
+
+@pytest.mark.parametrize("arguments", [None, {}], ids=["none", "empty"])
+def test_list_alerts_succeeds_without_arguments(gold_adapter, arguments):
+    async def call():
+        async with gold_adapter({"READ_POST_ALLOWLIST": READ_POSTS}) as app:
+            results = [
+                await app.server.call_tool("list_alerts", arguments),
+                await app.server.call_tool("list_alerts"),
+                await app.client.call_tool("list_alerts", arguments),
+            ]
+            return results, list(app.vendor.requests), list(app.mutations)
+
+    results, requests, mutations = _run(call())
+    assert len(results) == 3
+    assert all(not result.is_error for result in results)
+    assert requests and set(requests) == {("GET", "/alerts")}
+    assert mutations == []
+
+
+@pytest.mark.parametrize("arguments", [["limit"], "limit", 5])
+def test_arguments_that_are_not_an_object_are_a_validation_error(gold_adapter, arguments):
+    async def call():
+        async with gold_adapter({"READ_POST_ALLOWLIST": READ_POSTS}) as app:
+            with pytest.raises(ToolError) as failure:
+                await app.server.call_tool("list_alerts", arguments)
+            return failure.value, list(app.vendor.requests), app.vendor.token_requests
+
+    error, requests, token_requests = _run(call())
+    assert type(error) is ToolError
+    assert str(error).startswith("VALIDATION_ERROR: Tool arguments must be one JSON object.")
+    assert (requests, token_requests) == ([], 0)
 
 
 def test_every_tool_sample_is_a_read(gold_adapter):
