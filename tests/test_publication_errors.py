@@ -48,10 +48,22 @@ async def test_vendor_error_is_actionable_and_private(monkeypatch, caplog, statu
     assert SENTINEL not in text + caplog.text
     assert "Error executing tool" not in text
     assert any(word in text.lower() for word in ("check", "wait"))
+    expected_code = {
+        400: "VALIDATION_ERROR",
+        401: "AUTH_FAILED",
+        403: "PERMISSION_DENIED",
+        404: "NOT_FOUND",
+        409: "VALIDATION_ERROR",
+        422: "VALIDATION_ERROR",
+        429: "RATE_LIMITED",
+        500: "UPSTREAM_ERROR",
+        503: "UPSTREAM_ERROR",
+    }[status]
+    assert text.startswith(f"{expected_code}: ")
+    # Every tool is a read, so no message may suggest that a write could have happened.
+    assert "write" not in text.lower()
     if status == 403:
         assert "permissions" in text
-    if status == 503:
-        assert "write completed" in text
 
 
 @pytest.mark.asyncio

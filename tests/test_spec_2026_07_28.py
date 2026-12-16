@@ -127,8 +127,19 @@ def test_cacheable_results_are_complete_private_and_deterministic():
     assert first["tools"] == second["tools"]
     assert len(first["tools"]) == 14
     assert all(tool["inputSchema"]["type"] == "object" for tool in first["tools"])
-    assert prompts["prompts"] == []
-    assert resources["resources"] == []
+    assert {prompt["name"] for prompt in prompts["prompts"]} == {
+        "judge_analytics_brief",
+        "opposing_counsel_profile",
+        "party_litigation_history",
+        "case_docket_lookup",
+        "alert_run_digest",
+    }
+    assert {resource["uri"] for resource in resources["resources"]} == {
+        "lexmachina://capabilities",
+        "lexmachina://guide/workflows",
+        "lexmachina://reference/safety",
+        "lexmachina://reference/analytics-terminology",
+    }
     assert templates["resourceTemplates"] == []
 
 
