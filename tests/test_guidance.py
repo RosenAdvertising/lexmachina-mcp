@@ -28,8 +28,8 @@ READ_POSTS = {
     "/query-appeals-cases",
     "/analyze-district-cases/from-query",
 }
-SHARED_BODY_MARKER = "# ----- Shared contract below this line -----\n"
-SHARED_BODY_SHA256_PREFIX = "aec7a9319dc7d12e"
+SHARED_BODY_MARKER = b"# ----- Shared contract below this line -----\n"
+SHARED_BODY_SHA256 = "7c350d7b9ab90aa163e6f971b3d1e1d46532f301ef8c30174afccd96fc092b1c"
 
 
 def _run(coroutine):
@@ -331,8 +331,8 @@ def test_request_urls_stay_out_of_the_log(gold_adapter, caplog):
 
 
 def test_shared_contract_body_is_unmodified():
-    source = (Path(__file__).parent / "test_gold_standard_contract.py").read_text("utf-8")
+    source = (Path(__file__).parent / "test_gold_standard_contract.py").read_bytes()
     head, body = source.split(SHARED_BODY_MARKER)
-    assert hashlib.sha256(body.encode()).hexdigest().startswith(SHARED_BODY_SHA256_PREFIX)
+    assert hashlib.sha256(body).hexdigest() == SHARED_BODY_SHA256
     contract = next(node for node in ast.parse(head).body if isinstance(node, ast.Assign))
     assert ast.unparse(contract.targets[0]) == "CONTRACT"
